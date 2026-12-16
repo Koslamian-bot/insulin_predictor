@@ -12,7 +12,7 @@ class TestFullPipeline(unittest.TestCase):
 
     def setUp(self):
         self.raw_data_dir = r"c:\Final year\Insulin prediction\OhioT1DM"
-        self.output_dir = r"c:\Final year\Insulin prediction\data"
+        self.output_dir = r"c:\Final year\Insulin prediction\data\module1_corrected"
 
     def test_end_to_end_pipeline_execution(self):
         result = preprocess(

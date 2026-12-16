@@ -94,7 +94,9 @@ class TimestampSynchronizer:
                 evs = events_by_mod[mod]
                 val_accum: Dict[datetime, List[float]] = {}
                 for e in evs:
-                    g_ts = self._round_to_grid(e.timestamp)
+                    # Strictly causal bin assignment: observation at t_obs is assigned
+                    # to enclosing grid step g >= t_obs so future values never leak earlier.
+                    g_ts = self._ceil_to_grid(e.timestamp)
                     val_accum.setdefault(g_ts, []).append(e.value)
                 mean_dict = {k: float(np.mean(v)) for k, v in val_accum.items()}
                 s = pd.Series(mean_dict)
@@ -140,6 +142,7 @@ class TimestampSynchronizer:
                 target = self._ceil_to_grid(e.timestamp)
                 steps_sums[target] = steps_sums.get(target, 0.0) + e.value
         df_grid["steps"] = pd.Series(steps_sums).reindex(df_grid.index).fillna(0.0)
+        df_grid["has_steps_event"] = (df_grid["steps"] > 0).astype(int)
 
         # 4. Basal Rate Timeline (Scheduled Basal + Temp Basal Overrides)
         basal_events = sorted(
@@ -149,13 +152,13 @@ class TimestampSynchronizer:
         if basal_events:
             b_ts = [e.timestamp for e in basal_events]
             b_vals = [e.value for e in basal_events]
-            s_basal = pd.Series(b_vals, index=pd.DatetimeIndex(b_ts))
-            # Combine index with grid index, forward fill, then reindex to grid
+            s_basal = pd.Series(b_vals, index=pd.DatetimeIndex(b_ts)).groupby(level=0).last()
+            # Combine index with grid index and strictly forward-fill (never bfill from future)
             combined_idx = df_grid.index.union(s_basal.index).sort_values()
-            s_prop = s_basal.reindex(combined_idx).ffill().bfill()
+            s_prop = s_basal.reindex(combined_idx).ffill()
             df_grid["basal_rate"] = s_prop.reindex(df_grid.index)
         else:
-            df_grid["basal_rate"] = 0.0
+            df_grid["basal_rate"] = np.nan
 
         # Temp basal overrides
         df_grid["temp_basal_rate"] = np.nan
@@ -166,9 +169,11 @@ class TimestampSynchronizer:
             mask = (df_grid.index >= t_start) & (df_grid.index <= t_end)
             df_grid.loc[mask, "temp_basal_rate"] = tbe.value
 
+        df_grid["has_temp_basal_event"] = df_grid["temp_basal_rate"].notna().astype(int)
         df_grid["effective_basal_rate"] = df_grid["temp_basal_rate"].fillna(df_grid["basal_rate"])
+        df_grid["basal_missing_mask"] = df_grid["effective_basal_rate"].isna().astype(int)
         df_grid["basal_step_units"] = df_grid["effective_basal_rate"] * (self.grid_step_minutes / 60.0)
-        df_grid["total_insulin_step"] = df_grid["bolus_dose"] + df_grid["basal_step_units"]
+        df_grid["total_insulin_step"] = df_grid["bolus_dose"] + df_grid["basal_step_units"].fillna(0.0)
 
         # 5. State Intervals (Sleep, Exercise, Work, Hypo Events)
         df_grid["sleep_flag"] = 0
@@ -193,7 +198,7 @@ class TimestampSynchronizer:
             df_grid.loc[(df_grid.index >= t_start) & (df_grid.index <= t_end), "work_flag"] = 1
 
         for e in events_by_mod.get(ModalityType.HYPO_EVENT, []):
-            target_grid = self._round_to_grid(e.timestamp)
+            target_grid = self._ceil_to_grid(e.timestamp)
             if target_grid in df_grid.index:
                 df_grid.loc[target_grid, "hypo_event_flag"] = 1
 

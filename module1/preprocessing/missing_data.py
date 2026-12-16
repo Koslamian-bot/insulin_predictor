@@ -40,22 +40,20 @@ class MissingDataHandler:
 
         df = df_grid.copy()
 
-        # 1. CGM Missingness Mask and Short-Gap Linear Interpolation
+        # 1. CGM Missingness Mask and Strictly Causal Short-Gap Forward-Fill (LOCF)
+        # NOTE: Linear interpolation across gaps uses future endpoints; causal LOCF uses past only.
         df["cgm_missing_mask"] = df["cgm_glucose"].isna().astype(int)
-        
-        # Linearly interpolate short gaps with strict limit
-        interp_cgm = df["cgm_glucose"].interpolate(
-            method="linear",
-            limit=self.max_cgm_interp_steps,
-            limit_direction="forward",
-        )
-        
-        # Identify rows that were interpolated
-        df["cgm_interpolated"] = (df["cgm_missing_mask"] == 1) & interp_cgm.notna()
-        df["cgm_interpolated"] = df["cgm_interpolated"].astype(int)
-        
-        # Assign interpolated values (gaps > max_cgm_interp_steps remain NaN)
-        df["cgm_glucose"] = interp_cgm
+
+        if self.max_cgm_interp_steps > 0:
+            filled_cgm = df["cgm_glucose"].ffill(limit=self.max_cgm_interp_steps)
+        else:
+            filled_cgm = df["cgm_glucose"]
+
+        # Identify rows that were causally forward-filled
+        df["cgm_interpolated"] = ((df["cgm_missing_mask"] == 1) & filled_cgm.notna()).astype(int)
+
+        # Assign filled values (gaps > max_cgm_interp_steps or leading NaNs remain NaN)
+        df["cgm_glucose"] = filled_cgm
 
         # 2. Modality Availability Indicators
         df["has_heart_rate"] = int(df["heart_rate"].notna().sum() > 0)
@@ -63,8 +61,9 @@ class MissingDataHandler:
         df["has_air_temperature"] = int(df["air_temperature"].notna().sum() > 0)
         df["has_gsr"] = int(df["gsr"].notna().sum() > 0)
         df["has_acceleration"] = int(df["acceleration"].notna().sum() > 0)
+        df["has_steps"] = int(df["steps"].fillna(0.0).sum() > 0) if "steps" in df.columns else 0
 
-        # 3. Continuous Wearable Sensors Short-Gap Interpolation (Only if modality is present)
+        # 3. Continuous Wearable Sensors Short-Gap Causal Fill (Only if modality is present)
         for col, avail_flag in [
             ("heart_rate", "has_heart_rate"),
             ("skin_temperature", "has_skin_temperature"),
@@ -74,26 +73,34 @@ class MissingDataHandler:
         ]:
             if df[avail_flag].iloc[0] == 1:
                 df[f"{col}_missing_mask"] = df[col].isna().astype(int)
-                df[col] = df[col].interpolate(
-                    method="linear",
-                    limit=self.max_sensor_interp_steps,
-                    limit_direction="forward",
-                )
+                if self.max_sensor_interp_steps > 0:
+                    df[col] = df[col].ffill(limit=self.max_sensor_interp_steps)
             else:
-                # Modality unavailable for this cohort/patient: fill with 0 and mask=1
+                # Modality unavailable for this cohort/patient: preserve NaN and mark mask=1 (never fabricate 0.0)
                 df[f"{col}_missing_mask"] = 1
-                df[col] = 0.0
+                df[col] = np.nan
 
-        # 4. Discrete Events & Basal Rate (Guaranteed Non-NaN)
+        # 4. Discrete Events & Basal Rate (Causal ffill only; never bfill from future)
         df["bolus_dose"] = df["bolus_dose"].fillna(0.0)
         df["meal_carbs"] = df["meal_carbs"].fillna(0.0)
         df["steps"] = df["steps"].fillna(0.0)
-        df["effective_basal_rate"] = df["effective_basal_rate"].ffill().bfill().fillna(0.0)
-        df["basal_step_units"] = df["basal_step_units"].ffill().bfill().fillna(0.0)
-        df["total_insulin_step"] = df["total_insulin_step"].fillna(0.0)
+        df["effective_basal_rate"] = df["effective_basal_rate"].ffill()
+        df["basal_missing_mask"] = df["effective_basal_rate"].isna().astype(int)
+        df["basal_step_units"] = df["basal_step_units"].ffill()
+        df["total_insulin_step"] = df["bolus_dose"] + df["basal_step_units"].fillna(0.0)
 
         # State flags (0 or 1)
-        for flag in ["sleep_flag", "exercise_flag", "work_flag", "hypo_event_flag", "has_bolus_event", "has_meal_event"]:
+        for flag in [
+            "sleep_flag",
+            "exercise_flag",
+            "work_flag",
+            "hypo_event_flag",
+            "has_bolus_event",
+            "has_meal_event",
+            "has_steps_event",
+            "has_temp_basal_event",
+            "basal_missing_mask",
+        ]:
             if flag in df.columns:
                 df[flag] = df[flag].fillna(0).astype(int)
 

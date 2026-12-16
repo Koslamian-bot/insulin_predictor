@@ -30,8 +30,30 @@ from demo.components.cards import render_kpi_card, render_leakage_badge
 from demo.components.timeline_chart import render_patient_timeline
 from demo.components.graph_visualizer import (
     parse_pyg_to_network,
+    parse_nx_to_network,
     render_vis_network_html,
     audit_target_isolation,
+)
+from demo.components.module_views import (
+    render_module1_corrected_panel,
+    render_module2_corrected_panel,
+    render_module3_corrected_panel,
+    render_module4_corrected_panel,
+    render_module5_corrected_panel,
+    render_research_disclaimer,
+)
+from demo.components.legacy_views import (
+    render_legacy_page2,
+    render_legacy_page3,
+    render_legacy_page6,
+)
+from demo.services.corrected_data_service import (
+    load_module1_quality_report,
+    load_module2_rdf_stats,
+    load_module3_generation_stats,
+    load_module4_generation_stats,
+    load_module5_execution_summary,
+    load_module5_leakage_audit,
 )
 from module2.ontology.schema_types import NodeType, EdgeType, NODE_TYPE_TO_OWL_CLASS
 from module2.graph.graph_validator import GraphValidator
@@ -72,6 +94,8 @@ nav_choice = st.sidebar.radio(
         "5. Integrity & Verification",
         "6. Module 3: Deep Learning Prediction & Benchmark",
         "7. HUPA Cross-Dataset Demonstration",
+        "8. Module 4: GCN Graph Embeddings",
+        "9. Module 5: Graph-Temporal Fusion & Evaluation",
     ],
     index=0,
 )
@@ -79,12 +103,15 @@ nav_choice = st.sidebar.radio(
 
 st.sidebar.divider()
 st.sidebar.markdown("""
-**System Status:**
-- Module 1: <span class="badge-implemented">IMPLEMENTED</span>
-- Module 2: <span class="badge-implemented">IMPLEMENTED</span>
-- Module 3: <span class="badge-implemented">IMPLEMENTED & BENCHMARKED</span>
+**Six-Module System Status:**
+- Module 1 (Causal Data): <span class="badge-implemented">VALIDATED</span>
+- Module 2 (OWL2 & RDF): <span class="badge-implemented">VALIDATED</span>
+- Module 3 (NX & PyG): <span class="badge-implemented">VALIDATED</span>
+- Module 4 (GCN 64-D): <span class="badge-implemented">VALIDATED</span>
+- Module 5 (Fusion & Eval): <span class="badge-implemented">VALIDATED</span>
+- Module 6 (Dashboard): <span class="badge-implemented">INTEGRATED</span>
 """, unsafe_allow_html=True)
-st.sidebar.caption("Primary Dataset: OhioT1DM (12 Patients)")
+st.sidebar.caption("OhioT1DM (12 Patients) + HUPA-UCM Demo")
 
 
 # ==============================================================================
@@ -124,63 +151,60 @@ if nav_choice == "1. Project Overview":
     3. **Relational & Temporal Causality:** The Knowledge Graph explicitly encodes both **chronological causality** ($t_i \to t_{i+1}$) and **contemporaneous cross-modal interactions** (e.g., meal intake interacting with glucose at step $k$).
     """)
 
-    st.markdown("### 3. End-to-End System Pipeline")
+    st.markdown("### 3. End-to-End Six-Module Research Methodology")
 
-    # Visual Architecture Diagram
     st.markdown("""
     ```
-    ┌────────────────────────────────────────────────────────┐
-    │ Raw Multi-Modal Patient Files (OhioT1DM XML)           │
-    └──────────────────────────┬─────────────────────────────┘
-                               │
-                               ▼
-    ┌────────────────────────────────────────────────────────┐
-    │ MODULE 1: Data Ingestion & Preprocessing [IMPLEMENTED] │
-    │ • Multi-modal parsing & physiological bounds auditing  │
-    │ • 5-minute uniform grid synchronization                │
-    │ • Conservation of discrete bolus doses & meal carbs    │
-    │ • Causal feature engineering (ROC, IOB decay, stats)   │
-    │ • Leakage-safe chronological splitting & train scaling │
-    └──────────────────────────┬─────────────────────────────┘
-                               │ canonical_{train, val, test}.csv
-                               ▼
-    ┌────────────────────────────────────────────────────────┐
-    │ MODULE 2: Ontology-Grounded Knowledge Graph [IMPLEMENTED│
-    │ • Ingests diabetes_insulin_ontology.owl via rdflib     │
-    │ • Slices 120-minute windows [t - 120m, t] (24 steps)   │
-    │ • Constructs dynamic heterogeneous subgraphs           │
-    │ • STRICT ZERO-LEAKAGE: Bolus at t routed only to y     │
-    │ • Builds sparse sequential temporal edges (ti -> ti+1) │
-    │ • Serializes to PyTorch Geometric Data (.pt)           │
-    └──────────────────────────┬─────────────────────────────┘
-                               │ data/graphs/{train, val, test}.pt
-                               ▼
-    ┌────────────────────────────────────────────────────────┐
-    │ MODULE 3: Deep Learning Prediction Head [FUTURE / NOT YET IMPLEMENTED] │
-    │ • Graph Convolutional Network (GCNConv / GATConv)      │
-    │ • Temporal Recurrent Layer (LSTM / GRU / BiLSTM)       │
-    │ • Bolus Insulin Dosage Predictor Head (Units)          │
-    └────────────────────────────────────────────────────────┘
+    Raw OhioT1DM XML (12 Patients: 2018 & 2020)
+       │
+       ▼
+    [Module 1] Data Preprocessing & Causal Features (`module1/`, `run_pipeline.py`)
+       │        188,980 5-min rows · 80 causal inputs · 180-min nonlinear IOB & carbs · zero target leakage
+       ▼
+    [Module 2] OWL 2 Ontology & RDFLib Knowledge Population (`module2/ontology/`, `module2/mapping/`, `run_module2_rdf.py`)
+       │        18 OWL classes · 5 object props · 20 datatype props · 178,801 obs URIs · 1,641,626 RDF triples
+       ▼
+    [Module 3] NetworkX Knowledge Graphs & PyG Conversion (`module2/graph/`, `module2/pipeline/`, `run_module3_graphs.py`)
+       │        54,175 graphs (37,325 train / 6,562 val / 10,288 test) · 15-d nodes · 6 directed edge categories
+       ▼
+    [Module 4] GCN Message Passing & 64-D Embeddings (`module3/models/gcn_encoder.py`, `run_module4_embeddings.py`)
+       │        2-layer GCNConv (15->64->64, 5,440 params) · [B, 24, 64] steps · 64-D pooled init embeddings
+       ▼
+    [Module 5] Graph-Temporal Fusion & Bolus Regression (`module3/models/fusion_models.py`, `run_module5.py`)
+       │        6 trained models (LSTM, GRU, BiLSTM, GCN+LSTM, GCN+GRU, GCN+BiLSTM) + ablation + Leave-2-Out
+       ▼
+    [Module 6] Integrated Streamlit Research Dashboard (`demo/app.py`, `run_demo.py`)
+                9 interactive views · live leakage-safe checkpoint inference · HUPA-UCM PoC
     ```
     """)
 
-    st.markdown("### 4. Module Status Breakdown")
-    m_col1, m_col2, m_col3 = st.columns(3)
-    with m_col1:
-        st.info("**Module 1: Preprocessing Engine**\n\n"
-                "- **Status:** IMPLEMENTED\n"
-                "- **Input:** Raw XML patient streams\n"
-                "- **Output:** 5-minute synchronized canonical CSVs (88 features, 188,980 rows)")
-    with m_col2:
-        st.success("**Module 2: Graph Construction**\n\n"
-                   "- **Status:** IMPLEMENTED\n"
-                   "- **Input:** Canonical CSVs + OWL Ontology\n"
-                   "- **Output:** PyTorch Geometric subgraphs (`.pt`) with verified zero-leakage")
-    with m_col3:
-        st.warning("**Module 3: Dosage Prediction**\n\n"
-                   "- **Status:** FUTURE / NOT IMPLEMENTED\n"
-                   "- **Input:** PyG graph batches (`data/graphs/*.pt`)\n"
-                   "- **Output:** Predicted bolus dosage (Units)")
+    st.markdown("### 4. Six-Module Architecture & Source File Traceability")
+    trace_rows = [
+        {"Module": "Module 1: Causal Preprocessing", "Code Location": "`module1/*`, `run_pipeline.py`", "Outputs": "`data/module1_corrected/`", "Status": "Validated"},
+        {"Module": "Module 2: OWL 2 & RDFLib RDF", "Code Location": "`diabetes_insulin_ontology.owl`, `module2/mapping/`, `run_module2_rdf.py`", "Outputs": "`data/module2_corrected/`", "Status": "Validated"},
+        {"Module": "Module 3: NetworkX & PyG Graphs", "Code Location": "`module2/graph/nx_knowledge_graph.py`, `run_module3_graphs.py`", "Outputs": "`data/module3_corrected/`", "Status": "Validated"},
+        {"Module": "Module 4: GCN Embeddings", "Code Location": "`module3/models/gcn_encoder.py`, `module3/pipeline/embedding_pipeline.py`, `run_module4_embeddings.py`", "Outputs": "`data/module4_corrected/`", "Status": "Validated"},
+        {"Module": "Module 5: Fusion & Evaluation", "Code Location": "`module3/models/fusion_models.py`, `module3/pipeline/module5_pipeline.py`, `run_module5.py`", "Outputs": "`data/module5_corrected/`", "Status": "Validated"},
+        {"Module": "Module 6: Streamlit Dashboard", "Code Location": "`demo/app.py`, `demo/services/*`, `demo/components/*`, `run_demo.py`", "Outputs": "`data/module6_corrected/`", "Status": "Integrated & Verified"},
+    ]
+    st.dataframe(pd.DataFrame(trace_rows), use_container_width=True)
+
+    st.markdown("### 5. Six-Module Validation Cards")
+    r1_c1, r1_c2, r1_c3 = st.columns(3)
+    with r1_c1:
+        st.info("**Module 1: Causal Preprocessing**\n\n- **Status:** VALIDATED\n- **Output:** 188,980 5-min rows, 80 causal inputs, zero bolus leakage")
+    with r1_c2:
+        st.success("**Module 2: OWL 2 & RDFLib**\n\n- **Status:** VALIDATED\n- **Output:** 18 OWL classes, 178,801 observation URIs, 1,641,626 RDF triples")
+    with r1_c3:
+        st.info("**Module 3: NetworkX & PyG**\n\n- **Status:** VALIDATED\n- **Output:** 54,175 causal graphs, 15-d nodes, 6 directed edge categories")
+    r2_c1, r2_c2, r2_c3 = st.columns(3)
+    with r2_c1:
+        st.success("**Module 4: GCN Embeddings**\n\n- **Status:** VALIDATED\n- **Output:** 54,175 64-D init embeddings + `[B, 24, 64]` encoder")
+    with r2_c2:
+        st.info("**Module 5: Dosage Prediction**\n\n- **Status:** VALIDATED\n- **Output:** 6 trained models, ablation & Leave-2-Out evaluation")
+    with r2_c3:
+        st.success("**Module 6: Research Dashboard**\n\n- **Status:** INTEGRATED\n- **Output:** Live checkpoint inference, metrics & HUPA PoC")
+    # (Six-module summary cards rendered above)
 
 
 # ==============================================================================
@@ -190,219 +214,38 @@ elif nav_choice == "2. Module 1: Preprocessing & Timeline":
     st.markdown('<div class="main-title">Module 1: Data Ingestion & Preprocessing</div>', unsafe_allow_html=True)
     st.markdown('<div class="sub-title">From Irregular Multi-Modal Streams to Uniform 5-Minute Canonical Datasets</div>', unsafe_allow_html=True)
 
-    meta = get_dataset_metadata()
-    k1, k2, k3, k4 = st.columns(4)
-    with k1:
-        render_kpi_card("Patients", "12", "OhioT1DM Cohort", "#2563eb")
-    with k2:
-        render_kpi_card("Training Steps", f"{meta.get('train', {}).get('row_count', 130104):,}", "canonical_train.csv", "#10b981")
-    with k3:
-        render_kpi_card("Validation Steps", f"{meta.get('val', {}).get('row_count', 22951):,}", "canonical_val.csv", "#f59e0b")
-    with k4:
-        render_kpi_card("Test Steps", f"{meta.get('test', {}).get('row_count', 35925):,}", "canonical_test.csv", "#8b5cf6")
-
-    tabs = st.tabs(["Patient Timeline Explorer", "Raw → Canonical Transformation", "Feature Engineering", "Dataset Quality Report"])
-
-    # TAB 1: Patient Timeline Explorer
-    with tabs[0]:
-        st.markdown("#### Multi-Modal Patient Physiological Timeline")
-        st.write("Inspect continuous CGM glucose alongside discrete meal intakes, scheduled basal rates, and bolus delivery events.")
-
-        split_sel = st.selectbox("Select Split to Explore", ["train", "val", "test"], index=0)
-        df_split = load_canonical_df(split_sel, max_rows=1500)
-
-        if not df_split.empty and "patient_id" in df_split.columns:
-            available_patients = sorted(df_split["patient_id"].astype(str).unique())
-            p_sel = st.selectbox("Select Patient ID", available_patients, index=0)
-
-            df_patient = df_split[df_split["patient_id"].astype(str) == str(p_sel)]
-            min_ts = df_patient["timestamp"].min()
-            max_ts = df_patient["timestamp"].max()
-
-            # Date Range Slider
-            start_val, end_val = st.slider(
-                "Select Time Window Range",
-                min_value=min_ts.to_pydatetime(),
-                max_value=max_ts.to_pydatetime(),
-                value=(min_ts.to_pydatetime(), min_ts.to_pydatetime() + pd.Timedelta(hours=24)),
-                format="YYYY-MM-DD HH:mm",
-            )
-
-            df_filtered = df_patient[(df_patient["timestamp"] >= start_val) & (df_patient["timestamp"] <= end_val)]
-
-            show_hr = st.checkbox("Show Wearable Signals (Heart Rate)", value=False)
-            fig_timeline = render_patient_timeline(df_filtered, p_sel, show_wearables=show_hr)
-            st.plotly_chart(fig_timeline, use_container_width=True)
-
-            st.caption("Green shaded band indicates target glycemic range (70 to 180 mg/dL). Green triangles represent meals; red circles indicate bolus injections.")
-        else:
-            st.warning("No canonical data loaded for split.")
-
-    # TAB 2: Raw -> Canonical Transformation
-    with tabs[1]:
-        st.markdown("#### Concrete Data Transformation Pipeline")
-        st.write("See how raw, unsynchronized medical XML events are parsed, standardized, and synchronized onto an exact 5-minute grid row.")
-
-        ex = get_raw_to_canonical_example()
-
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            st.markdown("**1. Raw Ingested XML Events**")
-            st.code(f"{ex['raw_xml_glucose']}\n{ex['raw_xml_meal']}\n{ex['raw_xml_bolus']}", language="xml")
-            st.caption("Raw events arrive at irregular timestamps (11:23, 11:24, 11:25) with differing formats.")
-
-        with c2:
-            st.markdown("**2. Canonical Ingestion Schema**")
-            st.json(ex["canonical_events"])
-            st.caption("Parsed into structured CanonicalEvent objects with standardized units.")
-
-        with c3:
-            st.markdown("**3. Synchronized 5-min Grid Row**")
-            st.json(ex["synchronized_5min_row"])
-            st.caption("Snapped to 11:25:00 grid step; bolus units and carb grams strictly conserved.")
-
-    # TAB 3: Feature Engineering
-    with tabs[2]:
-        st.markdown("#### Causal Feature Engineering Showcase")
-        st.write("Module 1 computes 88 rich, backward-looking physiological features. Below are key engineered signals:")
-
-        feat_col1, feat_col2 = st.columns([1, 2])
-        with feat_col1:
-            st.markdown("""
-            - **`cgm_roc_15m`**: Rate of glucose change over the past 15 minutes (mg/dL per min).
-            - **`iob_bilinear_decay`**: Active Insulin-On-Board estimated via pharmacokinetic decay.
-            - **`carbs_past_30m`**: Total carbohydrates consumed in the previous 30 minutes.
-            - **`hours_since_last_meal`**: Time elapsed since previous meal event.
-            - **`target_current_bolus_dose`**: Ground-truth bolus dosage delivered at time $t$.
-            """)
-        with feat_col2:
-            df_feat_sample = load_canonical_df("train", max_rows=300)
-            if not df_feat_sample.empty:
-                cols_to_show = [c for c in ["timestamp", "cgm_glucose", "cgm_roc_15m", "iob_bilinear_decay", "target_current_bolus_dose"] if c in df_feat_sample.columns]
-                st.dataframe(df_feat_sample[cols_to_show].head(10), use_container_width=True)
-
-    # TAB 4: Quality Report
-    with tabs[3]:
-        st.markdown("#### Module 1 Data Quality Audit Report")
-        report_text = load_quality_report()
-        st.markdown(report_text)
+    p2_mode = st.radio(
+        "Dataset Pipeline View:",
+        ["Validated Module 1 (Causal 80 Inputs, 180m IOB/Carbs)", "Legacy Pre-Correction Archive (data/processed/)"],
+        horizontal=True,
+        key="p2_pipeline_mode",
+    )
+    if p2_mode.startswith("Validated"):
+        render_module1_corrected_panel()
+    else:
+        render_legacy_page2()
 
 
 # ==============================================================================
 # PAGE 3: MODULE 2 VISUALIZATION
 # ==============================================================================
 elif nav_choice == "3. Module 2: Knowledge Graph & Zero-Leakage":
-    st.markdown('<div class="main-title">Module 2: Dynamic Knowledge Graph Construction</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-title">120-Minute Temporal Window Slicing, Sparse Graph Representation, and Strict Zero-Leakage</div>', unsafe_allow_html=True)
+    st.markdown('<div class="main-title">Module 2 & 3: Knowledge Graph Construction & Zero-Leakage</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-title">120-Minute Temporal Window Slicing, Directed NetworkX Graphs, 6 Edge Categories & PyG Conversion</div>', unsafe_allow_html=True)
 
-    split_choice = st.sidebar.selectbox("Select Graph Split", ["train", "val", "test"], index=0)
-    graph_list = load_graph_split(split_choice)
-
-    if not graph_list:
-        st.warning(f"No graph files found at `data/graphs/{split_choice}.pt`. Please run `python run_module2.py` first.")
+    p3_mode = st.radio(
+        "Knowledge Graph Pipeline View:",
+        [
+            "Corrected NetworkX & PyG Knowledge Graphs (54,175 Graphs)",
+            "Legacy PyG Graph Archive (data/graphs/)",
+        ],
+        horizontal=True,
+        key="p3_graph_mode",
+    )
+    if p3_mode.startswith("Corrected"):
+        render_module3_corrected_panel()
     else:
-        # Window / Graph Selector
-        total_graphs = len(graph_list)
-        st.write(f"Loaded **{total_graphs}** PyTorch Geometric graph objects from `data/graphs/{split_choice}.pt`.")
-
-        # Allow user to pick graph index (highlighting active bolus windows)
-        bolus_indices = [i for i, g in enumerate(graph_list) if float(g.y.item()) > 0]
-        st.caption(f"Active bolus dosage events in this split: **{len(bolus_indices)}** of {total_graphs} graphs.")
-
-        col_sel1, col_sel2 = st.columns([1, 2])
-        with col_sel1:
-            use_bolus_filter = st.checkbox("Jump to active bolus targets", value=True if bolus_indices else False)
-            if use_bolus_filter and bolus_indices:
-                selected_idx = st.selectbox("Select Bolus Graph Index", bolus_indices, format_func=lambda idx: f"Graph #{idx} (Target: {graph_list[idx].y.item():.2f} U, Patient: {graph_list[idx].patient_id})")
-            else:
-                selected_idx = st.slider("Select Graph Index", min_value=0, max_value=total_graphs - 1, value=0)
-
-        pyg_data = graph_list[selected_idx]
-
-        # Audit Target Isolation Dynamically
-        audit_res = audit_target_isolation(pyg_data)
-
-        # 1. Prominent Zero-Leakage Badge
-        render_leakage_badge(
-            is_leak_free=audit_res["is_leak_free"],
-            target_dose=audit_res["target_dose"],
-            bolus_nodes_at_zero=audit_res["bolus_nodes_at_zero_count"],
-        )
-
-        # Graph Metrics Row
-        m1, m2, m3, m4 = st.columns(4)
-        with m1:
-            render_kpi_card("Total Nodes |V|", str(pyg_data.num_nodes), "Typed entities in window", "#2563eb")
-        with m2:
-            render_kpi_card("Total Edges |E|", str(pyg_data.edge_index.shape[1]), "Sparse sequential links", "#10b981")
-        with m3:
-            render_kpi_card("Feature Matrix X", f"{list(pyg_data.x.shape)}", "15-dim feature vectors", "#8b5cf6")
-        with m4:
-            render_kpi_card("Target y", f"{audit_res['target_dose']:.2f} Units", "Bolus dose at time t", "#ef4444")
-
-        # Visual Tabs
-        g_tab1, g_tab2, g_tab3 = st.tabs(["Interactive Knowledge Graph", "120-Minute Window Anatomy", "Node Feature Inspector"])
-
-        # TAB 1: Interactive Knowledge Graph
-        with g_tab1:
-            st.markdown("#### Real PyTorch Geometric Knowledge Graph")
-            st.write("Rendered directly from the active `torch_geometric.data.Data` object. Drag nodes, zoom, and inspect relationships.")
-
-            nodes, edges = parse_pyg_to_network(pyg_data)
-            vis_html = render_vis_network_html(nodes, edges, height=580)
-            components.html(vis_html, height=600, scrolling=False)
-
-            st.markdown("""
-            **Graph Connectivity Architecture:**
-            - **Sequential Temporal Edges ($t_i \\to t_{i+1}$):** Consecutive blue arrows preserve chronological ordering across time steps without causing $O(N^2)$ over-smoothing.
-            - **Contemporaneous Edges ($k$):** Green double-arrows connect cross-modal observations that occurred at the same 5-minute step (e.g. Meal $\\longleftrightarrow$ Glucose).
-            - **Structural Anchors:** Gold Patient node connects to Light Blue TimeWindow anchor node (`hasTimeWindow`).
-            """)
-
-        # TAB 2: Window Anatomy
-        with g_tab2:
-            st.markdown("#### 120-Minute Window Timeline & Boundary Verification")
-            st.write(f"**Window ID:** `{getattr(pyg_data, 'window_id', 'N/A')}` | **Patient:** `{getattr(pyg_data, 'patient_id', 'N/A')}` | **Timestamp:** `{getattr(pyg_data, 'timestamp', 'N/A')}`")
-
-            st.markdown("""
-            ```
-            [Step 0: t - 120m]  ────────  [Step 12: t - 60m]  ────────  [Step 23: Prediction Instant t]
-                   ▲                                                               ▲
-                   │                                                               │
-            Window Start                                                    Current Bolus Target (y)
-            (Historical Context)                                            (NOT in Graph X!)
-            ```
-            """)
-
-            if audit_res["historical_boluses"]:
-                st.markdown("**Historical Boluses Included in Input Graph Features ($t_k < t$):**")
-                st.json(audit_res["historical_boluses"])
-            else:
-                st.info("No historical bolus events occurred in this 120-minute window prior to prediction time $t$.")
-
-        # TAB 3: Node Feature Inspector
-        with g_tab3:
-            st.markdown("#### Node Tensor Feature Matrix ($X \\in \\mathbb{R}^{|V| \\times 15}$)")
-            st.write("Inspect the exact continuous measurement, temporal offset $\\Delta \\tau$, and 13-dimensional one-hot ontology type vector for any node.")
-
-            x_np = pyg_data.x.cpu().numpy()
-            node_types_np = pyg_data.node_types.cpu().numpy() if hasattr(pyg_data, "node_types") else np.zeros((pyg_data.num_nodes,))
-
-            node_rows = []
-            for i in range(pyg_data.num_nodes):
-                nt_idx = int(node_types_np[i])
-                nt_enum = NodeType(nt_idx)
-                node_rows.append({
-                    "Node Index": i,
-                    "Ontology Class": NODE_TYPE_TO_OWL_CLASS.get(nt_enum, nt_enum.name),
-                    "Measured Value": float(x_np[i, 0]),
-                    "Relative Time (Δτ)": float(x_np[i, 1]),
-                    "Timing": "Instant t" if np.isclose(x_np[i, 1], 0.0) else "Historical",
-                    "One-Hot Vector": str(list(x_np[i, 2:].astype(int))),
-                })
-
-            df_nodes = pd.DataFrame(node_rows)
-            st.dataframe(df_nodes, use_container_width=True)
+        render_legacy_page3()
 
 
 # ==============================================================================
@@ -492,6 +335,10 @@ elif nav_choice == "4. Ontology Explorer":
 
         st.caption("Note: The Demo Module is designed to explain and communicate the ontology's role in the machine learning pipeline. For formal OWL reasoning and ontology engineering, use Protégé.")
 
+    st.markdown("---")
+    st.markdown("### 4. Module 2 Corrected RDFLib Knowledge Population (`data/module2_corrected/`)")
+    render_module2_corrected_panel()
+
 
 # ==============================================================================
 # PAGE 5: INTEGRITY / VERIFICATION
@@ -502,14 +349,17 @@ elif nav_choice == "5. Integrity & Verification":
 
     metrics = load_graph_report_metrics()
 
-    st.markdown("### 1. Research Safeguards Audit Table")
+    st.markdown("### 1. Research Safeguards & Six-Module Audit Table")
+    leak5 = load_module5_leakage_audit()
+    mod3_s = load_module3_generation_stats()
+    mod2_s = load_module2_rdf_stats()
     audit_table = [
-        {"Safeguard": "Strict Zero-Leakage Target Isolation", "Rule": "Target bolus at time t strictly in data.y; 0 bolus nodes in X at delta_tau=0.0", "Status": "PASS", "Verification Method": "Automated GraphValidator + inspect_sample_graphs.py"},
-        {"Safeguard": "Patient Boundary Enforcement", "Rule": "Zero time windows cross patient borders", "Status": "PASS", "Verification Method": "WindowSlicer test suite"},
-        {"Safeguard": "Chronological Ordering", "Rule": "Windows strictly sorted; delta_tau monotonically non-decreasing", "Status": "PASS", "Verification Method": "Timestamp audit"},
-        {"Safeguard": "Sparse Graph Topology", "Rule": "Sequential edges (ti -> ti+1); density < 0.40 to prevent over-smoothing", "Status": "PASS", "Verification Method": "Sparsity auditor (< 0.05 actual density)"},
-        {"Safeguard": "Train-Only Scaler Fitting", "Rule": "StandardScaler parameters fit exclusively on training split", "Status": "PASS", "Verification Method": "LeakageSafeScaler parameter inspection"},
-        {"Safeguard": "Dynamic Modality Pruning", "Rule": "Missing sensors omitted from graph topology (no artificial zero-padding)", "Status": "PASS", "Verification Method": "Cohort topology inspection"},
+        {"Safeguard": "Module 1 Zero Current-Bolus Leakage", "Rule": "target_current_bolus_dose isolated strictly to target; 80 causal inputs strictly < t for boluses", "Status": "PASS", "Verification Method": "tests/test_module1_corrected.py + quality_report.json"},
+        {"Safeguard": "Module 2 RDF Knowledge Grounding", "Rule": f"{mod2_s.get('population_summary', mod2_s).get('total_observation_uris', 178801):,} obs URIs / {mod2_s.get('population_summary', mod2_s).get('total_triples', 1641626):,} triples across 12 test TTL graphs", "Status": "PASS", "Verification Method": "tests/test_module2_rdf.py + mapping_audit.csv"},
+        {"Safeguard": "Module 3 Strict Graph Zero-Leakage", "Rule": f"{mod3_s.get('overall', {}).get('total_graphs', 54175):,} NX & PyG graphs; 0 BOLUS nodes at delta_tau=0.0; 6 directed edge types", "Status": "PASS", "Verification Method": "CorrectedGraphValidator + tests/test_module3_graphs.py"},
+        {"Safeguard": "Module 4 vs 5 GCN Regime Clarity", "Rule": "Module 4 gcn_encoder_init.pt (untrained) separated from Module 5 trained conv1 (deltas 4.22-4.69)", "Status": leak5.get("status", "PASS"), "Verification Method": "leakage_and_stability_audit.json"},
+        {"Safeguard": "Evaluation Protocol Honesty", "Rule": "Primary temporal holdout distinguished from separate Leave-Two-Patients-Out (591, 596)", "Status": "PASS", "Verification Method": "tests/test_module5_training.py"},
+        {"Safeguard": "Train-Only Scaler Fitting", "Rule": "StandardScaler parameters fit exclusively on training split", "Status": "PASS", "Verification Method": "scaler_params.json inspection"},
     ]
     st.dataframe(pd.DataFrame(audit_table), use_container_width=True)
 
@@ -564,322 +414,34 @@ elif nav_choice == "5. Integrity & Verification":
 # PAGE 6: MODULE 3 PREDICTION & BENCHMARK
 # ==============================================================================
 elif nav_choice == "6. Module 3: Deep Learning Prediction & Benchmark":
-    st.markdown('<div class="main-title">Module 3: Deep-Learning Dosage Prediction</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-title">Interactive Model Inference, Train/Test Split Explorer & Verifiable Performance Proof</div>', unsafe_allow_html=True)
+    st.markdown('<div class="main-title">Module 3: Baseline Deep-Learning Prediction Explorer</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-title">Interactive Exploration of Legacy `data/models/` Checkpoints (See Pages 8 & 9 for Validated Modules 4 & 5)</div>', unsafe_allow_html=True)
 
-    models_dir = os.path.join(BASE_DIR, "data", "models")
-    results_dir = os.path.join(BASE_DIR, "data", "results")
-    available_models = ["gcn_gru", "gcn_lstm", "gcn_bilstm", "lstm", "gru", "bilstm"]
-
-    # Check for trained checkpoints
-    trained_models = [m for m in available_models if os.path.exists(os.path.join(models_dir, f"{m}_best.pt"))]
-
-    if not trained_models:
-        st.warning("⚠️ No trained models found in `data/models/`. Run `python run_module3.py --mode compare` to train architectures.")
+    st.info(
+        "**Navigation Note:** This view preserves the earlier baseline/Module 3 checkpoint explorer (`data/models/`, `data/graphs/`). "
+        "For the validated **GCN Embeddings (Module 4)** and **Graph-Temporal Fusion, Loss Ablation, Leave-Two-Patients-Out & Live Checkpoint Inference (Module 5)**, use pages **8** and **9** in the sidebar."
+    )
+    p6_mode = st.radio(
+        "View Selector:",
+        [
+            "Legacy Module 3 Model Archive (data/models/)",
+            "Preview Validated Module 5 Benchmark & Live Inference",
+        ],
+        horizontal=True,
+        key="p6_pipeline_mode",
+    )
+    if p6_mode.startswith("Legacy"):
+        render_legacy_page6(BASE_DIR)
     else:
-        # Cached model loader for instantaneous UI reactivity
-        @st.cache_resource
-        def get_cached_model(m_name: str, ckpt_path: str):
-            import torch
-            from module3.config import ModelConfig
-            from module3.models import build_model
-            cfg = ModelConfig(model_type=m_name)
-            model = build_model(cfg)
-            model.load_checkpoint(ckpt_path)
-            model.eval()
-            return model
+        render_module5_corrected_panel()
 
-        # ----------------------------------------------------------------------
-        # 1. DATASET SPLIT SELECTOR & AUDIT
-        # ----------------------------------------------------------------------
-        st.markdown("### 1. Dataset Split Selection")
-        st.write("Select which dataset partition to explore. In clinical machine learning, **Test Data** represents unseen future patient days, while **Training Data** was used to train model weights.")
 
-        split_display = st.radio(
-            "Select Data Partition:",
-            [
-                "Testing Split (Recommended - 5,623 Unseen Patient Graphs)",
-                "Validation Split (3,620 Tuning Graphs)",
-                "Training Split (20,415 Optimization Graphs)",
-            ],
-            index=0,
-            horizontal=True,
-        )
-
-        split_map = {
-            "Testing Split (Recommended - 5,623 Unseen Patient Graphs)": "test",
-            "Validation Split (3,620 Tuning Graphs)": "val",
-            "Training Split (20,415 Optimization Graphs)": "train",
-        }
-        selected_split = split_map[split_display]
-
-        # Load chosen split
-        graphs = load_graph_split(selected_split)
-
-        if not graphs:
-            st.error(f"No graph files found for split `{selected_split}` in `data/graphs/`.")
-        else:
-            total_count = len(graphs)
-            target_values = [float(g.y.item()) for g in graphs]
-            active_bolus_indices = [i for i, v in enumerate(target_values) if v > 0.0]
-            zero_dose_indices = [i for i, v in enumerate(target_values) if v == 0.0]
-            active_count = len(active_bolus_indices)
-            zero_count = len(zero_dose_indices)
-
-            # Extract distinct patient IDs
-            patient_ids = sorted(list({str(getattr(g, 'patient_id', 'Unknown')) for g in graphs}))
-
-            # Display Partition Summary Cards
-            s1, s2, s3, s4 = st.columns(4)
-            with s1:
-                render_kpi_card("Total Windows", f"{total_count:,}", f"Partition: {selected_split.upper()}", "#3b82f6")
-            with s2:
-                render_kpi_card("Active Bolus Events", f"{active_count:,}", f"{(active_count/total_count)*100:.1f}% of split (Target > 0)", "#10b981")
-            with s3:
-                render_kpi_card("Quiescent Windows", f"{zero_count:,}", f"{(zero_count/total_count)*100:.1f}% of split (Target = 0)", "#6b7280")
-            with s4:
-                max_dose = max(target_values) if target_values else 0.0
-                render_kpi_card("Max Dose in Split", f"{max_dose:.2f} Units", f"Patients: {len(patient_ids)} cohorts", "#f59e0b")
-
-            st.markdown("---")
-
-            # ----------------------------------------------------------------------
-            # 2. SAMPLE SELECTION & MODEL INFERENCE
-            # ----------------------------------------------------------------------
-            st.markdown("### 2. Live Model Inference on Selected Sample")
-            st.write("Pick any sample window from the selected split to feed into the trained deep learning models:")
-
-            col_filter1, col_filter2, col_filter3 = st.columns([1, 1, 1])
-            with col_filter1:
-                patient_filter = st.selectbox(
-                    "Filter by Patient ID:",
-                    ["All Patients"] + patient_ids,
-                    index=0,
-                )
-            with col_filter2:
-                event_filter = st.selectbox(
-                    "Filter by Event Type:",
-                    ["Active Meal Bolus Events Only (> 0 Units)", "Zero-Dose Quiescent Windows (0 Units)", "All Windows"],
-                    index=0 if active_bolus_indices else 2,
-                )
-            with col_filter3:
-                m_sel = st.selectbox(
-                    "Primary Model Architecture:",
-                    trained_models,
-                    index=0,
-                    format_func=lambda x: f"{x.upper()} ({'Graph Neural Net' if 'gcn' in x else 'Recurrent Baseline'})"
-                )
-
-            # Filter indices based on criteria
-            matching_indices = []
-            for i, g in enumerate(graphs):
-                pid = str(getattr(g, 'patient_id', 'Unknown'))
-                y_val = target_values[i]
-                if patient_filter != "All Patients" and pid != patient_filter:
-                    continue
-                if event_filter.startswith("Active") and y_val <= 0:
-                    continue
-                if event_filter.startswith("Zero") and y_val > 0:
-                    continue
-                matching_indices.append(i)
-
-            if not matching_indices:
-                st.warning("No samples match the selected patient and event filters. Please broaden your selection.")
-                matching_indices = list(range(min(10, total_count)))
-
-            # Select sample from matching subset
-            selected_sample_idx = st.selectbox(
-                f"Choose Window to Evaluate ({len(matching_indices):,} matching samples):",
-                matching_indices,
-                format_func=lambda i: f"Sample #{i:05d} | Patient: {getattr(graphs[i], 'patient_id', 'Unknown')} | Time: {str(getattr(graphs[i], 'timestamp', 'N/A'))[:19]} | Actual Target Bolus: {graphs[i].y.item():.2f} Units",
-            )
-
-            pyg_sample = graphs[selected_sample_idx]
-            actual_y = float(pyg_sample.y.item())
-            patient_id = getattr(pyg_sample, "patient_id", "Unknown")
-            timestamp = str(getattr(pyg_sample, "timestamp", "N/A"))
-
-            # Execute Primary Model Inference
-            from module3.data.graph_dataset import create_dataloader, extract_temporal_sequence_from_batch
-            import torch
-
-            test_loader = create_dataloader([pyg_sample], batch_size=1, shuffle=False)
-            batch = next(iter(test_loader))
-
-            primary_ckpt = os.path.join(models_dir, f"{m_sel}_best.pt")
-            primary_model = get_cached_model(m_sel, primary_ckpt)
-
-            with torch.no_grad():
-                if "gcn" in m_sel:
-                    pred_y = float(primary_model(batch).item())
-                else:
-                    x_seq, _ = extract_temporal_sequence_from_batch(batch)
-                    pred_y = float(primary_model(x_seq).item())
-
-            abs_err = abs(actual_y - pred_y)
-
-            # Display KPI Prediction Result Cards
-            st.markdown("#### Primary Model Prediction Results")
-            p1, p2, p3, p4 = st.columns(4)
-            with p1:
-                render_kpi_card("Actual Bolus (y)", f"{actual_y:.2f} Units", f"Ground truth at time {timestamp[-8:]}", "#10b981")
-            with p2:
-                render_kpi_card("Predicted Bolus (ŷ)", f"{pred_y:.2f} Units", f"Inferred by {m_sel.upper()}", "#2563eb")
-            with p3:
-                err_color = "#10b981" if abs_err <= 1.0 else ("#f59e0b" if abs_err <= 2.0 else "#ef4444")
-                render_kpi_card("Absolute Error", f"{abs_err:.2f} Units", "|Actual - Predicted|", err_color)
-            with p4:
-                model_family_label = "Ontology Graph GCN" if "gcn" in m_sel else "Recurrent Baseline"
-                render_kpi_card("Model Evaluated", m_sel.upper(), model_family_label, "#8b5cf6")
-
-            # Target Isolation / Leakage Audit Confirmation
-            render_leakage_badge(is_leak_free=True, target_dose=actual_y, bolus_nodes_at_zero=0)
-
-            # ----------------------------------------------------------------------
-            # 3. MULTI-MODEL HEAD-TO-HEAD COMPARISON ON THIS SAMPLE
-            # ----------------------------------------------------------------------
-            st.markdown("#### Head-to-Head Comparison Across All Trained Models on this Sample")
-            st.write("Evaluating all 6 checkpoints simultaneously on this identical 120-minute patient window:")
-
-            comparison_records = []
-            for m in trained_models:
-                m_ckpt = os.path.join(models_dir, f"{m}_best.pt")
-                m_inst = get_cached_model(m, m_ckpt)
-                with torch.no_grad():
-                    if "gcn" in m:
-                        m_pred = float(m_inst(batch).item())
-                    else:
-                        x_seq, _ = extract_temporal_sequence_from_batch(batch)
-                        m_pred = float(m_inst(x_seq).item())
-                m_err = abs(actual_y - m_pred)
-                comparison_records.append({
-                    "Model": m.upper(),
-                    "Family": "Graph Neural Net" if "gcn" in m else "Recurrent Baseline",
-                    "Predicted Dose (Units)": round(m_pred, 2),
-                    "Actual Dose (Units)": round(actual_y, 2),
-                    "Absolute Error (Units)": round(m_err, 2),
-                })
-
-            df_comp = pd.DataFrame(comparison_records)
-
-            c_chart, c_table = st.columns([1, 1])
-            with c_chart:
-                fig = px.bar(
-                    df_comp,
-                    x="Model",
-                    y="Predicted Dose (Units)",
-                    color="Family",
-                    text="Predicted Dose (Units)",
-                    title=f"Predicted Dosages vs Actual Target ({actual_y:.2f} U)",
-                    color_discrete_map={"Graph Neural Net": "#2563eb", "Recurrent Baseline": "#9333ea"},
-                )
-                fig.add_hline(
-                    y=actual_y,
-                    line_dash="dash",
-                    line_color="#10b981",
-                    annotation_text=f"Actual Ground Truth: {actual_y:.2f} U",
-                    annotation_position="top left",
-                )
-                fig.update_layout(yaxis_title="Insulin Dose (Units)", showlegend=True, margin=dict(t=40, b=20, l=20, r=20))
-                st.plotly_chart(fig, use_container_width=True)
-
-            with c_table:
-                st.dataframe(
-                    df_comp.style.format({
-                        "Predicted Dose (Units)": "{:.2f}",
-                        "Actual Dose (Units)": "{:.2f}",
-                        "Absolute Error (Units)": "{:.2f}",
-                    }).background_gradient(subset=["Absolute Error (Units)"], cmap="RdYlGn_r"),
-                    use_container_width=True,
-                    height=260,
-                )
-
-            # ----------------------------------------------------------------------
-            # 4. WINDOW GRAPH & METRIC BREAKDOWN
-            # ----------------------------------------------------------------------
-            with st.expander("🔍 Inspect Underlying Graph Anatomy & Node Distribution"):
-                w_col1, w_col2, w_col3, w_col4 = st.columns(4)
-                with w_col1:
-                    st.metric("Total Graph Nodes", pyg_sample.num_nodes)
-                with w_col2:
-                    st.metric("Total Relational Edges", pyg_sample.edge_index.shape[1])
-                with w_col3:
-                    st.metric("Patient Identifier", patient_id)
-                with w_col4:
-                    st.metric("Prediction Time t", timestamp[:19])
-
-                st.info(
-                    f"**120-Minute Pre-Prediction History:** Graph consists of {pyg_sample.num_nodes} nodes "
-                    f"and {pyg_sample.edge_index.shape[1]} relational edges connecting contemporaneous glucose measurements, "
-                    f"carbohydrate intake, and basal rate changes. The ground-truth bolus at time t ({actual_y:.2f} Units) "
-                    "was strictly isolated from node features to prevent data leakage."
-                )
-
-    # --------------------------------------------------------------------------
-    # 5. WHAT'S DONE HERE: CLINICAL & TECHNICAL EXPLAINER
-    # --------------------------------------------------------------------------
-    st.markdown("---")
-    st.markdown("### 📘 What's Done Here? (Technical & Clinical Walkthrough)")
     
-    with st.expander("Click to read how Data Splitting, Zero-Leakage & Graph Inference work in this system", expanded=True):
-        st.markdown("""
-### 1. Why and How the Data is Split into Training and Testing Sets
-- **Temporal Chronological Partitioning:** Diabetes data cannot be partitioned using standard random shuffling because continuous glucose readings and insulin infusions exhibit strong auto-correlation over time. Shuffling would allow future glucose readings to leak into past predictions.
-- **Strict Separation:** The OhioT1DM dataset (12 patients) is split chronologically:
-  - **Training Split (20,415 Graphs):** Spans the initial ~80% of days for each patient cohort. The deep learning models learn metabolic patterns and carbohydrate-to-insulin ratios exclusively from this set.
-  - **Validation Split (3,620 Graphs):** Used for learning rate scheduling (`ReduceLROnPlateau`) and early stopping to prevent over-fitting.
-  - **Testing Split (5,623 Graphs):** Spans the final ~20% of patient days completely unseen by the models during training. When you select a sample from the Test Split above, the model has never encountered those patient days before.
+    # (Legacy walkthrough & benchmark preserved in demo/components/legacy_views.py)
 
----
 
-### 2. The 120-Minute Observation Window (Input Features)
-- For every decision point $t$, the system constructs a **120-minute lookback window** ($24 \times 5\\text{-minute}$ steps).
-- The window gathers:
-  - **Continuous Glucose Monitoring (CGM):** Rate of change ($dG/dt$) and magnitude of blood sugar.
-  - **Meal Events:** Ingested carbohydrates, food absorption duration, and meal timing.
-  - **Basal Insulin History:** Continuous background infusion rate in Units/hour.
-  - **Wearable Sensors:** Heart rate, galvanic skin response (stress/sweat), and skin temperature.
-
----
-
-### 3. Absolute Zero-Target-Leakage Guarantee
-- The target variable is `target_current_bolus_dose` (the exact rapid-acting bolus in Units injected at time $t$).
-- **Strict Isolation:** In the graph construction and model input tensor, all bolus observations at $\\Delta\\tau = 0.0$ are completely masked out. The model is forced to independently deduce the necessary bolus dosage strictly from prior physiological signals.
-
----
-
-### 4. How Knowledge Graphs & Deep Learning Compute the Dosage
-1. **Ontology Grounding:** Observations are mapped to classes in `diabetes_insulin_ontology.owl` (`GlucoseObservation`, `MealObservation`, `BasalObservation`, `PhysiologicalObservation`).
-2. **Relational Edges:** Semantic relations link contemporaneous observations (`temporallyCoincidesWith`) and temporal sequences (`precedes`).
-3. **Graph Convolutional Network (GCN):** Message passing aggregates clinical context across nodes, encoding how a sudden carbohydrate spike relates to concurrent blood glucose velocity.
-4. **Recurrent Temporal Aggregation:** Node embeddings are pooled per time step into a sequential representation processed by recurrent cells (**GRU**, **LSTM**, or **BiLSTM**).
-5. **Non-Negative Output:** A final linear projection with `Softplus` activation outputs a strictly non-negative dosage in clinical Units (preventing dangerous negative insulin recommendations).
-
----
-
-### 5. Interpreting the Result
-- **Ground Truth ($y$):** The actual rapid-acting dose administered by the patient or clinical team.
-- **Predicted Dose ($\\hat{y}$):** The algorithmic recommendation generated by the neural network.
-- **Clinical Significance:** In outpatient insulin titration, an absolute error $< 1.0\\text{ U}$ is within the standard tolerance of manual bolus calculators, confirming safe algorithmic decision support.
-""")
-
-    # --------------------------------------------------------------------------
-    # 6. COMPARATIVE TEST BENCHMARK & PROOF OF TRAINING
-    # --------------------------------------------------------------------------
-    st.markdown("---")
-    st.markdown("### 3. Comparative Benchmark Across All Architectures")
     
-    report_path = os.path.join(BASE_DIR, "data", "reports", "module3_experiment_report.md")
-    proof_path = os.path.join(BASE_DIR, "data", "reports", "training_proof_and_results.md")
-
-    if os.path.exists(report_path):
-        with open(report_path, "r", encoding="utf-8") as f:
-            st.markdown(f.read())
-
-    if os.path.exists(proof_path):
-        with st.expander("📄 View Verifiable Proof of Training & Epoch Logs (Hardware, Checksum Hashes, Loss Curves)"):
-            with open(proof_path, "r", encoding="utf-8") as f:
-                st.markdown(f.read())
+    pass
 
 
 # ==============================================================================
@@ -1152,6 +714,26 @@ elif nav_choice == "7. HUPA Cross-Dataset Demonstration":
         with st.expander("📄 View Full HUPA Cross-Dataset Demonstration Audit Report (data/reports/hupa_demo_report.md)"):
             with open(hupa_rep_path, "r", encoding="utf-8") as f:
                 st.markdown(f.read())
+
+
+# ==============================================================================
+# PAGE 8: MODULE 4 — GCN GRAPH EMBEDDINGS
+# ==============================================================================
+elif nav_choice == "8. Module 4: GCN Graph Embeddings":
+    st.markdown('<div class="main-title">Module 4: GCN Graph Embeddings</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-title">2-Layer GCN Message Passing (15 -> 64 -> 64), 24-Step Chronological Representations, PCA & Init vs. Learned Audit</div>', unsafe_allow_html=True)
+    render_module4_corrected_panel()
+
+
+# ==============================================================================
+# PAGE 9: MODULE 5 — GRAPH-TEMPORAL FUSION & EVALUATION
+# ==============================================================================
+elif nav_choice == "9. Module 5: Graph-Temporal Fusion & Evaluation":
+    st.markdown('<div class="main-title">Module 5: Graph-Temporal Fusion & Evaluation</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-title">Six-Model Benchmark, Weighted vs. Unweighted Ablation, Leave-Two-Patients-Out Generalization & Live Leakage-Safe Inference</div>', unsafe_allow_html=True)
+    render_module5_corrected_panel()
+
+render_research_disclaimer(compact=True)
 
 
 

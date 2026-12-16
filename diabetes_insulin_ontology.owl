@@ -124,6 +124,19 @@
         <rdfs:comment>Links a patient to their chronological time-window subgraphs.</rdfs:comment>
     </owl:ObjectProperty>
 
+    <owl:ObjectProperty rdf:about="#hasPatientObservation">
+        <rdfs:domain rdf:resource="#Patient"/>
+        <rdfs:range rdf:resource="#Observation"/>
+        <rdfs:comment>Direct semantic link connecting a patient to a clinical observation (supports Patient -> Observation -> TimeWindow).</rdfs:comment>
+    </owl:ObjectProperty>
+
+    <owl:ObjectProperty rdf:about="#occursInTimeWindow">
+        <owl:inverseOf rdf:resource="#hasObservation"/>
+        <rdfs:domain rdf:resource="#Observation"/>
+        <rdfs:range rdf:resource="#TimeWindow"/>
+        <rdfs:comment>Links a clinical observation to the temporal prediction window in which it occurs.</rdfs:comment>
+    </owl:ObjectProperty>
+
     <owl:ObjectProperty rdf:about="#temporallyPrecedes">
         <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
         <rdfs:domain rdf:resource="#Observation"/>
@@ -230,7 +243,31 @@
     <owl:DatatypeProperty rdf:about="#insulinDose">
         <rdfs:domain rdf:resource="#InsulinAdministration"/>
         <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#float"/>
-        <rdfs:comment>Insulin dose in Units (U). On BolusInsulinAdministration, this is the prediction target.</rdfs:comment>
+        <rdfs:comment>Insulin dose in Units (U). On BolusInsulinAdministration, only historical doses strictly before prediction time t are instantiated in input graphs.</rdfs:comment>
+    </owl:DatatypeProperty>
+
+    <owl:DatatypeProperty rdf:about="#tempBasalRate">
+        <rdfs:domain rdf:resource="#TempBasalInsulinAdministration"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#float"/>
+        <rdfs:comment>Temporary basal rate override in U/hr.</rdfs:comment>
+    </owl:DatatypeProperty>
+
+    <owl:DatatypeProperty rdf:about="#hasUnit">
+        <rdfs:domain rdf:resource="#Observation"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+        <rdfs:comment>Standardized canonical measurement unit (e.g., mg/dL, g, U/hr, U, BPM, degF, Siemens, steps).</rdfs:comment>
+    </owl:DatatypeProperty>
+
+    <owl:DatatypeProperty rdf:about="#activityStateValue">
+        <rdfs:domain rdf:resource="#Observation"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#float"/>
+        <rdfs:comment>Numeric state or intensity score for behavioral/activity observations such as SleepObservation and ExerciseObservation.</rdfs:comment>
+    </owl:DatatypeProperty>
+
+    <owl:DatatypeProperty rdf:about="#canonicalFeature">
+        <rdfs:domain rdf:resource="#Observation"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+        <rdfs:comment>Canonical Module 1 source feature name enabling full variable-to-ontology traceability.</rdfs:comment>
     </owl:DatatypeProperty>
 
 </rdf:RDF>

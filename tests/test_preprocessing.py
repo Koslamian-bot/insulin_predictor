@@ -102,8 +102,8 @@ class TestPreprocessingEngine(unittest.TestCase):
         self.assertEqual(df_imputed["cgm_interpolated"].sum(), 2)
         self.assertFalse(df_imputed["cgm_glucose"].isna().any())
 
-        # Feature engineering
-        fe = FeatureEngineer(grid_step_minutes=5, dia_hours=3.5)
+        # Feature engineering (180-min DIA, strictly causal t_k < t)
+        fe = FeatureEngineer(grid_step_minutes=5, dia_hours=3.0)
         df_feat = fe.compute_features(df_imputed)
 
         self.assertIn("glucose_roc_5min", df_feat.columns)
@@ -113,11 +113,13 @@ class TestPreprocessingEngine(unittest.TestCase):
         self.assertIn("insulin_on_board", df_feat.columns)
         self.assertIn("hour_sin", df_feat.columns)
 
-        # IOB should peak after bolus and then decrease
+        # Strictly causal IOB: 0.0 at the bolus instant t, peaks immediately after at t + 5m, then decays
         bolus_idx = df_feat[df_feat["bolus_dose"] > 0].index[0]
         iob_at_bolus = df_feat.loc[bolus_idx, "insulin_on_board"]
+        iob_after_bolus = df_feat.loc[bolus_idx + 1, "insulin_on_board"]
         iob_1h_later = df_feat.loc[bolus_idx + 12, "insulin_on_board"]
-        self.assertGreater(iob_at_bolus, iob_1h_later)
+        self.assertEqual(iob_at_bolus, 0.0)
+        self.assertGreater(iob_after_bolus, iob_1h_later)
         self.assertGreater(iob_1h_later, 0.0)
 
     def test_target_builder_and_scaling(self):

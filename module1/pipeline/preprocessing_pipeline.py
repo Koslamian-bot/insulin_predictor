@@ -50,9 +50,11 @@ class PreprocessingPipeline:
             max_cgm_interp_steps=self.cfg.get("missing_data", {}).get("max_cgm_interp_steps", 3),
             max_sensor_interp_steps=self.cfg.get("missing_data", {}).get("max_sensor_interp_steps", 3),
         )
+        pk_cfg = self.cfg.get("pharmacokinetics", {})
         self.feature_engineer = FeatureEngineer(
             grid_step_minutes=self.cfg.get("synchronization", {}).get("grid_step_minutes", 5),
-            dia_hours=self.cfg.get("pharmacokinetics", {}).get("dia_hours", 3.5),
+            dia_hours=pk_cfg.get("dia_hours", 3.0),
+            iob_tau_a_mins=pk_cfg.get("iob_tau_a_mins", None),
         )
         self.target_builder = TargetBuilder(
             grid_step_minutes=self.cfg.get("synchronization", {}).get("grid_step_minutes", 5),
@@ -139,7 +141,7 @@ class PreprocessingPipeline:
             # Step I: Target Generation
             df_processed_patient = self.target_builder.build_targets(df_features)
 
-            # Ingest into Quality Reporter
+            # Ingest into Quality Reporter (before input bolus sanitization so event counts stay exact)
             quality_reporter.add_patient_summary(
                 raw_record=raw_record,
                 cleaned_record=cleaned_record,
@@ -147,6 +149,9 @@ class PreprocessingPipeline:
                 validation_report=val_report,
                 audit_trail=audit,
             )
+
+            # Sanitize current-step bolus columns so no non-target column leaks target_current_bolus_dose
+            df_processed_patient = FeatureEngineer.sanitize_current_bolus_inputs(df_processed_patient)
 
             processed_dataframes.append(df_processed_patient)
             print(f"Done ({len(raw_record.events):,} raw events -> {len(df_processed_patient):,} grid steps)")
@@ -165,9 +170,15 @@ class PreprocessingPipeline:
         train_dfs = []
         val_dfs = []
 
-        # Chronologically carve validation set from the tail of each training patient
+        # Chronologically carve validation set from the tail of each training patient,
+        # strictly enforcing train_max < val_min and val_max < test_min (no midnight overlap).
         for pid in df_train_raw["patient_id"].unique():
-            p_train = df_train_raw[df_train_raw["patient_id"] == pid]
+            p_train = df_train_raw[df_train_raw["patient_id"] == pid].copy()
+            if not df_test_raw.empty:
+                p_test = df_test_raw[df_test_raw["patient_id"] == pid]
+                if not p_test.empty:
+                    test_min_ts = pd.to_datetime(p_test["timestamp"]).min()
+                    p_train = p_train[pd.to_datetime(p_train["timestamp"]) < test_min_ts].copy()
             tr, val, _ = DatasetSplitter.chronological_split(p_train, val_fraction=val_frac)
             train_dfs.append(tr)
             val_dfs.append(val)
@@ -177,12 +188,29 @@ class PreprocessingPipeline:
 
         print(f"[OK] Split Allocations: Train={len(df_train_split):,} | Val={len(df_val_split):,} | Test={len(df_test_raw):,}")
 
-        # Feature columns to scale (continuous numerical features, excluding targets/masks/metadata)
-        manifest = FeatureEngineer.get_feature_manifest()
-        cols_to_scale = [
-            col for col in (manifest["raw_measurements"] + manifest["derived_glucose_features"] + manifest["derived_nutrition_features"] + manifest["derived_insulin_features"])
-            if col in df_train_split.columns and not col.startswith("target_") and not col.endswith("_flag") and not col.startswith("is_")
+        # Preserve unscaled raw reference columns for graph/event threshold compatibility
+        raw_ref_sources = [
+            "cgm_glucose",
+            "meal_carbs",
+            "steps",
+            "basal_rate",
+            "temp_basal_rate",
+            "effective_basal_rate",
+            "prev_bolus_dose",
         ]
+        raw_ref_cols = []
+        for split_df in [df_all, df_train_split, df_val_split, df_test_raw]:
+            if split_df.empty:
+                continue
+            for col in raw_ref_sources:
+                if col in split_df.columns:
+                    raw_col = f"{col}_raw"
+                    split_df[raw_col] = split_df[col]
+                    if raw_col not in raw_ref_cols:
+                        raw_ref_cols.append(raw_col)
+
+        # Continuous numerical input features to scale (excludes targets, flags, metadata, and *_raw)
+        cols_to_scale = FeatureEngineer.get_scalable_feature_columns(df_train_split)
 
         # Fit scaler exclusively on Train, transform Val and Test
         self.scaler.fit(df_train_split, cols_to_scale)
@@ -219,10 +247,20 @@ class PreprocessingPipeline:
         # 7. Generate Quality & Modality Reports
         report_paths = quality_reporter.save_reports(reports_dir)
 
-        # Save audit trails
+        # Save audit trails & explicit feature manifest
+        import json
         with open(os.path.join(reports_dir, "cleaning_audit_trail.json"), "w", encoding="utf-8") as f:
-            import json
             json.dump(all_audit_trails, f, indent=2)
+
+        manifest_payload = {
+            "categorized_manifest": FeatureEngineer.get_feature_manifest(),
+            "model_input_columns": FeatureEngineer.get_model_input_columns(df_train_scaled),
+            "scaled_columns": cols_to_scale,
+            "raw_reference_columns": raw_ref_cols,
+            "pharmacokinetics": self.cfg.get("pharmacokinetics", {}),
+        }
+        with open(os.path.join(reports_dir, "feature_manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest_payload, f, indent=2)
 
         print(f"\n==================================================")
         print(f"[COMPLETE] MODULE 1 PREPROCESSING FINISHED SUCCESSFULLY")

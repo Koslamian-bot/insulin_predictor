@@ -140,6 +140,16 @@ def parse_pyg_to_network(data: Data) -> Tuple[List[Dict[str, Any]], List[Dict[st
             dashes = False
             arrows = "to;from"
             title = "contemporaneous (Co-occurring at same step k)"
+        elif et_enum == EdgeType.HAS_PATIENT_OBSERVATION:
+            color = "#f59e0b"
+            dashes = [4, 4]
+            arrows = "to"
+            title = "hasPatientObservation (Patient &rarr; Observation)"
+        elif et_enum == EdgeType.OCCURS_IN_TIME_WINDOW:
+            color = "#0ea5e9"
+            dashes = [2, 4]
+            arrows = "to"
+            title = "occursInTimeWindow (Observation &rarr; TimeWindow)"
         else:
             color = "#cbd5e1"
             dashes = False
@@ -208,6 +218,13 @@ def render_vis_network_html(nodes: List[Dict[str, Any]], edges: List[Dict[str, A
         <div class="legend-item"><span class="dot" style="background:#fb923c; border:1px solid #ea580c;"></span> Basal Rate</div>
         <div class="legend-item"><span class="dot" style="background:#f87171; border:1px solid #dc2626;"></span> Historical Bolus</div>
         <div class="legend-item"><span class="dot" style="background:#c084fc; border:1px solid #9333ea;"></span> Wearable (HR/Temp)</div>
+        <div style="font-weight:bold; margin: 6px 0 4px;">Edge Categories (6)</div>
+        <div class="legend-item"><span style="color:#d97706;">&#9473;</span> hasTimeWindow</div>
+        <div class="legend-item"><span style="color:#64748b;">&#9476;</span> hasObservation</div>
+        <div class="legend-item"><span style="color:#2563eb;">&#9473;</span> sequentialTemporal</div>
+        <div class="legend-item"><span style="color:#16a34a;">&#9473;</span> contemporaneous</div>
+        <div class="legend-item"><span style="color:#f59e0b;">&#9476;</span> hasPatientObservation</div>
+        <div class="legend-item"><span style="color:#0ea5e9;">&#9476;</span> occursInTimeWindow</div>
       </div>
       <div id="mynetwork"></div>
 
@@ -294,3 +311,126 @@ def audit_target_isolation(data: Data) -> Dict[str, Any]:
         "x_shape": list(data.x.shape),
         "edge_index_shape": list(data.edge_index.shape),
     }
+
+
+def _edge_style(et_val: int) -> Tuple[str, Any, str, str]:
+    try:
+        et_enum = EdgeType(int(et_val))
+    except ValueError:
+        return "#cbd5e1", False, "to", "edge"
+    if et_enum == EdgeType.HAS_TIME_WINDOW:
+        return "#d97706", False, "to", "hasTimeWindow (Patient &rarr; TimeWindow)"
+    if et_enum == EdgeType.HAS_OBSERVATION:
+        return "#94a3b8", True, "to", "hasObservation (TimeWindow &rarr; Observation)"
+    if et_enum == EdgeType.SEQUENTIAL_TEMPORAL:
+        return "#2563eb", False, "to", "sequentialTemporal (t_i &rarr; t_{i+1})"
+    if et_enum == EdgeType.CONTEMPORANEOUS:
+        return "#16a34a", False, "to;from", "contemporaneous (Co-occurring at step k)"
+    if et_enum == EdgeType.HAS_PATIENT_OBSERVATION:
+        return "#f59e0b", [4, 4], "to", "hasPatientObservation (Patient &rarr; Observation)"
+    if et_enum == EdgeType.OCCURS_IN_TIME_WINDOW:
+        return "#0ea5e9", [2, 4], "to", "occursInTimeWindow (Observation &rarr; TimeWindow)"
+    return "#cbd5e1", False, "to", et_enum.name
+
+
+def parse_nx_to_network(
+    G: Any,
+    include_hub_edges: bool = False,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Translates a Module 3 NetworkX DiGraph into vis-network nodes & edges
+    with human-readable physical measurement values, units, and ontology classes.
+    Set include_hub_edges=False to hide repetitive hub edges (HAS_OBSERVATION /
+    HAS_PATIENT_OBSERVATION / OCCURS_IN_TIME_WINDOW) when exploring dense graphs.
+    """
+    if G is None or G.number_of_nodes() == 0:
+        return [], []
+
+    node_id_map: Dict[Any, int] = {nid: idx for idx, nid in enumerate(G.nodes())}
+    nodes: List[Dict[str, Any]] = []
+    pid = G.graph.get("patient_id", "Unknown")
+
+    for nid, attrs in G.nodes(data=True):
+        idx = node_id_map[nid]
+        nt_idx = int(attrs.get("node_type", 0))
+        try:
+            nt_enum = NodeType(nt_idx)
+        except ValueError:
+            nt_enum = NodeType.GLUCOSE_OBSERVATION
+
+        phys_val = attrs.get("physical_value", None)
+        scaled_val = float(attrs.get("scaled_value", 0.0))
+        unit = str(attrs.get("unit", "") or "")
+        tau = float(attrs.get("delta_tau", 0.0))
+        owl_class = str(attrs.get("owl_class", NODE_TYPE_TO_OWL_CLASS.get(nt_enum, nt_enum.name)))
+        colors = NODE_COLORS.get(nt_idx, DEFAULT_COLOR)
+
+        val_str = f"{float(phys_val):.2f} {unit}".strip() if phys_val is not None else f"{scaled_val:.2f} (z)"
+        if nt_enum == NodeType.PATIENT:
+            label = f"Patient {pid}"
+            size, shape = 28, "diamond"
+        elif nt_enum == NodeType.TIME_WINDOW:
+            label = "TimeWindow\n120 min"
+            size, shape = 24, "hexagon"
+        elif nt_enum == NodeType.BOLUS_INSULIN:
+            label = f"Bolus (Hist)\n{float(phys_val):.2f}U" if phys_val is not None else f"Bolus (Hist)\n{scaled_val:.2f}"
+            size, shape = 22, "star"
+        elif nt_enum == NodeType.MEAL_OBSERVATION:
+            label = f"Meal\n{float(phys_val):.0f}g" if phys_val is not None else f"Meal\n{scaled_val:.1f}"
+            size, shape = 20, "triangle"
+        elif nt_enum == NodeType.GLUCOSE_OBSERVATION:
+            label = f"CGM\n{float(phys_val):.0f}" if phys_val is not None else f"CGM\n{scaled_val:.1f}"
+            size, shape = 16, "dot"
+        else:
+            short = owl_class.replace("Observation", "").replace("InsulinAdministration", "")
+            label = f"{short[:10]}\n{val_str[:12]}"
+            size, shape = 14, "dot"
+
+        title = (
+            f"<b>{owl_class}</b><br>"
+            f"Canonical: {attrs.get('canonical_feature', '')}<br>"
+            f"Physical: {val_str}<br>"
+            f"Scaled (z): {scaled_val:.3f}<br>"
+            f"Timestamp: {attrs.get('timestamp', '')}<br>"
+            f"Delta tau: {tau:.3f}"
+        )
+        nodes.append({
+            "id": idx,
+            "label": label,
+            "title": title,
+            "shape": shape,
+            "size": size,
+            "color": {
+                "background": colors["bg"],
+                "border": colors["border"],
+                "highlight": {"background": "#ffffff", "border": "#000000"},
+            },
+            "font": {"size": 10, "color": "#1e293b"},
+            "borderWidth": 2,
+        })
+
+    hub_types = {
+        int(EdgeType.HAS_OBSERVATION),
+        int(EdgeType.HAS_PATIENT_OBSERVATION),
+        int(EdgeType.OCCURS_IN_TIME_WINDOW),
+    }
+    edges: List[Dict[str, Any]] = []
+    for u, v, edata in G.edges(data=True):
+        et_val = int(edata.get("edge_type", 0))
+        if not include_hub_edges and et_val in hub_types:
+            continue
+        color, dashes, arrows, default_title = _edge_style(et_val)
+        prop = edata.get("ontology_property", default_title)
+        rationale = edata.get("clinical_rationale", "")
+        edges.append({
+            "from": node_id_map[u],
+            "to": node_id_map[v],
+            "color": {"color": color, "highlight": "#000000", "opacity": 0.78},
+            "arrows": arrows,
+            "dashes": dashes,
+            "title": f"<b>{prop}</b><br>{rationale}",
+            "width": 1.6,
+        })
+
+    return nodes, edges
+

@@ -4,6 +4,7 @@ Model definitions and factory for Module 3.
 
 from module3.models.base import BaseModel
 from module3.models.baselines import LSTMModel, GRUModel, BiLSTMModel
+from module3.models.gcn_encoder import GCNEncoder, GCNEncoderConfig
 from module3.models.gcn_temporal import GCNTemporalModel
 from module3.config import ModelConfig
 
@@ -36,6 +37,8 @@ __all__ = [
     "LSTMModel",
     "GRUModel",
     "BiLSTMModel",
+    "GCNEncoder",
+    "GCNEncoderConfig",
     "GCNTemporalModel",
     "build_model",
 ]

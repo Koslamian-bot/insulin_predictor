@@ -25,12 +25,14 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class PropertyMetadata:
-    """Stores domain, range, and type for an ontology property."""
+    """Stores domain, range, inverse, characteristics, and type for an ontology property."""
     name: str
     property_type: str  # "ObjectProperty" or "DatatypeProperty"
     domain: Optional[str] = None
     range_uri: Optional[str] = None
     comment: Optional[str] = None
+    inverse_of: Optional[str] = None
+    characteristics: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -39,6 +41,7 @@ class OntologySchema:
     ontology_uri: str
     classes: Set[str] = field(default_factory=set)
     subclass_hierarchy: Dict[str, List[str]] = field(default_factory=dict)
+    superclass_map: Dict[str, str] = field(default_factory=dict)
     object_properties: Dict[str, PropertyMetadata] = field(default_factory=dict)
     datatype_properties: Dict[str, PropertyMetadata] = field(default_factory=dict)
 
@@ -47,6 +50,18 @@ class OntologySchema:
 
     def get_property(self, prop_name: str) -> Optional[PropertyMetadata]:
         return self.object_properties.get(prop_name) or self.datatype_properties.get(prop_name)
+
+    def get_ancestors(self, class_name: str) -> Set[str]:
+        """Return all transitive superclasses of class_name (including itself)."""
+        ancestors: Set[str] = {class_name}
+        cur = class_name
+        while cur in self.superclass_map:
+            parent = self.superclass_map[cur]
+            if parent in ancestors:
+                break
+            ancestors.add(parent)
+            cur = parent
+        return ancestors
 
 
 class OntologyParser:
@@ -90,11 +105,13 @@ class OntologyParser:
                 classes.add(class_name)
 
         # Build subclass relationships
+        superclass_map: Dict[str, str] = {}
         for s, _, o in g.triples((None, RDFS.subClassOf, None)):
             sub = self._get_local_name(s)
             super_cls = self._get_local_name(o)
             if sub and super_cls:
                 subclass_hierarchy.setdefault(super_cls, []).append(sub)
+                superclass_map[sub] = super_cls
 
         # 3. Extract Object Properties
         object_properties: Dict[str, PropertyMetadata] = {}
@@ -104,12 +121,21 @@ class OntologyParser:
                 domain = self._get_property_attribute(g, s, RDFS.domain)
                 range_uri = self._get_property_attribute(g, s, RDFS.range)
                 comment = self._get_property_attribute(g, s, RDFS.comment)
+                inv_raw = self._get_property_attribute(g, s, OWL.inverseOf)
+                inverse_of = self._get_local_name(rdflib.URIRef(inv_raw)) if inv_raw else None
+                chars = [
+                    self._get_local_name(t)
+                    for t in g.objects(s, RDF.type)
+                    if str(t) != str(OWL.ObjectProperty)
+                ]
                 object_properties[prop_name] = PropertyMetadata(
                     name=prop_name,
                     property_type="ObjectProperty",
                     domain=domain,
                     range_uri=range_uri,
                     comment=comment,
+                    inverse_of=inverse_of,
+                    characteristics=chars,
                 )
 
         # 4. Extract Datatype Properties
@@ -132,6 +158,7 @@ class OntologyParser:
             ontology_uri=ontology_uri,
             classes=classes,
             subclass_hierarchy=subclass_hierarchy,
+            superclass_map=superclass_map,
             object_properties=object_properties,
             datatype_properties=datatype_properties,
         )

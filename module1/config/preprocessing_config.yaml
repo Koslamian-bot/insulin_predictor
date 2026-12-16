@@ -18,7 +18,10 @@ units:
   target_glucose_unit: "mg/dL"
 
 pharmacokinetics:
-  dia_hours: 3.5              # Duration of Insulin Action in hours for IOB
+  dia_hours: 3.0              # 180 minutes Duration of Insulin Action (matches paper Sec 4.2)
+  iob_model: "causal_linear_180m"  # Paper Eq. 3 specifies (1 - dt/tau_d)*exp(-dt/tau_a) but omits tau_a numeric value
+  iob_tau_a_mins: null        # Unspecified in paper; set float (mins) only when confirmed
+  carb_absorption_model: "historical_windows_only"  # Paper cites nonlinear GI curve without equation/params
 
 targets:
   forward_horizons_mins:
@@ -26,5 +29,5 @@ targets:
     - 60
 
 splitting:
-  val_fraction: 0.15          # 15% chronological tail of training split for validation
+  val_fraction: 0.15          # 15% chronological tail of official OhioT1DM training split
   scaling_method: "standard"  # "standard", "robust", or "minmax"

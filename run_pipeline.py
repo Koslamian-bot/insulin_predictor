@@ -52,7 +52,7 @@ def main():
     parser.add_argument(
         "--output",
         type=str,
-        default=r"data",
+        default=r"data/module1_corrected",
         help="Output base directory for canonical, processed, reports, and scalers.",
     )
     parser.add_argument(

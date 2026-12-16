@@ -110,14 +110,28 @@ class LeakageSafeScaler:
 
     def fit(self, df_train: pd.DataFrame, feature_columns: List[str]) -> "LeakageSafeScaler":
         """
-        Fit scaler parameters exclusively on training data.
+        Fit scaler parameters exclusively on training data, ignoring NaN entries per column
+        so missing/unavailable modalities never bias means or variances toward zero.
         """
         self.feature_names = [col for col in feature_columns if col in df_train.columns]
         X = df_train[self.feature_names].values.astype(float)
-        
-        # Replace NaNs with 0 temporarily for fitting if any exist
-        X_fit = np.nan_to_num(X, nan=0.0)
+
+        # Identify any completely-NaN columns so sklearn does not warn or fail
+        all_nan_cols = np.all(np.isnan(X), axis=0) if X.shape[0] > 0 else np.ones(X.shape[1], dtype=bool)
+        X_fit = X.copy()
+        if np.any(all_nan_cols):
+            X_fit[:, all_nan_cols] = 0.0
+
         self._scaler.fit(X_fit)
+        if np.any(all_nan_cols):
+            if hasattr(self._scaler, "mean_"):
+                self._scaler.mean_[all_nan_cols] = 0.0
+            if hasattr(self._scaler, "center_"):
+                self._scaler.center_[all_nan_cols] = 0.0
+            if hasattr(self._scaler, "scale_"):
+                self._scaler.scale_[all_nan_cols] = 1.0
+            if hasattr(self._scaler, "var_"):
+                self._scaler.var_[all_nan_cols] = 1.0
         self.is_fitted = True
 
         # Extract parameters for transparency
